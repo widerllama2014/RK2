@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>De Euler a Runge–Kutta · promediar pendientes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef1f6; --surface:#ffffff; --ink:#1b2434; --muted:#6a7484;
+  --line:#e1e6ef; --line2:#c9d1de;
+  --real:#2b3a55; --k1:#2563c9; --k2:#cf4434; --avg:#0d9b63;
+  --avg-soft:#e3f5ec; --k1-soft:#e6eefb; --k2-soft:#fbe8e6;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --serif:"Source Serif 4",Georgia,"Times New Roman",serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--mono);
+  line-height:1.5; padding:28px 18px 60px; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1000px;margin:0 auto}
+header{margin-bottom:22px}
+.eyebrow{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--avg);margin:0 0 8px;font-weight:600}
+h1{font-family:var(--serif);font-weight:700;font-size:clamp(26px,4.2vw,40px);line-height:1.08;margin:0 0 10px;letter-spacing:-.01em}
+.sub{font-size:14px;color:var(--muted);max-width:64ch;margin:0}
+.sub b{color:var(--ink);font-weight:500}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+
+/* ---- STAGE: steps (top) → graph → caption ---- */
+.stage{padding:16px 16px 18px;margin-bottom:16px}
+
+.stepnav{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;align-items:stretch}
+.stepbtn{flex:1 1 0;min-width:150px;text-align:left;border:1.5px solid var(--line2);background:#fff;border-radius:12px;
+  padding:15px 16px;cursor:pointer;transition:all .12s ease;display:flex;gap:13px;align-items:center}
+.stepbtn:hover{border-color:var(--real);background:#f6f8fc}
+.stepbtn[aria-current="true"]{background:var(--real);border-color:var(--real)}
+.stepbtn:focus-visible{outline:2px solid var(--k1);outline-offset:2px}
+.stepbtn .n{font-family:var(--serif);font-weight:700;font-size:32px;color:var(--avg);line-height:1;flex:none}
+.stepbtn .t{font-size:14.5px;color:var(--muted);line-height:1.25;font-weight:500}
+.stepbtn[aria-current="true"] .n{color:#62e0a8}
+.stepbtn[aria-current="true"] .t{color:#fff}
+.play{border:1.5px solid var(--line2);background:#fff;border-radius:12px;padding:0 18px;cursor:pointer;
+  font-family:var(--mono);font-size:14px;white-space:nowrap;flex:none}
+.play:hover{border-color:var(--avg);color:var(--avg)}
+.play:focus-visible{outline:2px solid var(--k1);outline-offset:2px}
+
+.plot-frame{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+svg#plot{display:block;width:100%;height:auto}
+text{font-family:var(--mono)}
+
+.caption-block{display:flex;gap:14px;align-items:flex-start;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.caption-block .big{font-family:var(--serif);font-weight:700;font-size:34px;color:var(--avg);line-height:1;min-width:26px}
+.caption-block p{margin:0;font-size:16px}
+.caption-block .tag{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600;display:block;margin-bottom:3px}
+
+/* ---- CONTROLS: function + sliders (below graph) ---- */
+.controls{padding:16px 18px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:20px 28px;align-items:flex-end}
+.ctl-block{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ctl-label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--mono);font-size:14px;border:1px solid var(--line2);background:#fff;color:var(--ink);
+  padding:6px 12px;border-radius:8px;cursor:pointer;transition:all .12s ease}
+.chip:hover{border-color:var(--real)}
+.chip[aria-pressed="true"]{background:var(--real);border-color:var(--real);color:#fff}
+.chip:focus-visible{outline:2px solid var(--k1);outline-offset:2px}
+.slider-row{display:flex;align-items:center;gap:12px}
+.slider-row input[type=range]{width:170px;accent-color:var(--avg)}
+.val{font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;min-width:54px}
+
+/* ---- CONCLUSION ---- */
+.conclusion{padding:18px 20px;margin-bottom:16px;border-left:4px solid var(--avg);background:linear-gradient(180deg,#f4faf7,#ffffff)}
+.conclusion .tag{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--avg);font-weight:600;margin-bottom:8px}
+.conclusion p{margin:0;font-family:var(--serif);font-size:17px;line-height:1.4}
+.verdict{margin-top:12px;font-family:var(--mono);font-size:13.5px;font-weight:500;display:inline-flex;align-items:center;gap:8px;
+  padding:7px 12px;border-radius:8px}
+.verdict.ok{background:var(--avg-soft);color:#0a7a4d}
+.verdict.no{background:var(--k2-soft);color:#a73327}
+
+/* ---- HIDDEN METRICS (below conclusion) ---- */
+.metrics{margin-bottom:16px;overflow:hidden}
+.metrics summary{list-style:none;cursor:pointer;padding:14px 18px;font-family:var(--mono);font-size:13.5px;font-weight:500;
+  color:var(--muted);display:flex;align-items:center;gap:9px;user-select:none}
+.metrics summary::-webkit-details-marker{display:none}
+.metrics summary:hover{color:var(--ink)}
+.metrics summary .car{display:inline-block;transition:transform .15s ease;color:var(--avg);font-weight:600}
+.metrics[open] summary .car{transform:rotate(90deg)}
+.metrics summary:focus-visible{outline:2px solid var(--k1);outline-offset:-2px;border-radius:14px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 16px 16px}
+.cell{background:#fbfcfe;border:1px solid var(--line);border-radius:11px;padding:13px 14px}
+.cell .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;font-weight:600}
+.cell .v{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.cell .sub2{font-size:11.5px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.cell.k1{border-left:3px solid var(--k1)} .cell.k1 .v{color:var(--k1)}
+.cell.k2{border-left:3px solid var(--k2)} .cell.k2 .v{color:var(--k2)}
+.cell.avg{border-left:3px solid var(--avg)} .cell.avg .v{color:var(--avg)}
+.cell.h1{background:var(--k2-soft);border-color:#f0cfca}
+.cell.h2{background:var(--avg-soft);border-color:#bfe6d2}
+.cell .err{font-weight:600}
+.cell.h1 .err{color:var(--k2)} .cell.h2 .err{color:var(--avg)}
+
+footer{margin-top:6px;font-size:12px;color:var(--muted);text-align:center}
+
+@media (max-width:680px){
+  .grid{grid-template-columns:1fr 1fr}
+  .stepbtn{flex:1 1 45%;min-width:0}
+  .stepbtn .n{font-size:28px}
+  .stepbtn .t{font-size:13.5px}
+  .slider-row input[type=range]{width:130px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Métodos numéricos · del orden 2 al orden 4</p>
+    <h1>De Euler a Runge–Kutta:<br>la idea de promediar pendientes</h1>
+    <p class="sub">Euler confía toda la apuesta en <b>una sola tangente</b>. La idea de orden 2 mira una segunda pendiente al final del paso y usa el <b>promedio</b> de ambas. Recorre los pasos, cambia la función y mueve x₀ y h para comprobar que el promedio casi siempre acierta mejor.</p>
+  </header>
+
+  <!-- STEPS (above) → GRAPH → CAPTION -->
+  <div class="panel stage">
+    <div class="stepnav" id="stepnav">
+      <button class="stepbtn" data-step="1"><span class="n">1</span><span class="t">Tangente inicial</span></button>
+      <button class="stepbtn" data-step="2"><span class="n">2</span><span class="t">Punto del paso y su pendiente</span></button>
+      <button class="stepbtn" data-step="3"><span class="n">3</span><span class="t">Promedio de pendientes</span></button>
+      <button class="stepbtn" data-step="4"><span class="n">4</span><span class="t">Recalcular el paso</span></button>
+      <button class="play" id="play">▶ Reproducir</button>
+    </div>
+
+    <div class="plot-frame">
+      <svg id="plot" viewBox="0 0 760 440" role="img" aria-label="Construcción geométrica del método de orden 2"></svg>
+    </div>
+
+    <div class="caption-block">
+      <span class="big" id="capnum">1</span>
+      <p><span class="tag" id="captag">Paso 1</span><span id="captext"></span></p>
+    </div>
+  </div>
+
+  <!-- FUNCTION + SLIDERS (below graph) -->
+  <div class="panel controls">
+    <div class="ctl-block">
+      <span class="ctl-label">Función  y = f(x)</span>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="ctl-block">
+      <span class="ctl-label">Punto inicial x₀</span>
+      <div class="slider-row"><input type="range" id="x0" /><span class="val" id="x0v"></span></div>
+    </div>
+    <div class="ctl-block">
+      <span class="ctl-label">Tamaño del paso h</span>
+      <div class="slider-row"><input type="range" id="h" min="0.1" max="2.5" step="0.05" /><span class="val" id="hv"></span></div>
+    </div>
+  </div>
+
+  <!-- CONCLUSION -->
+  <div class="panel conclusion">
+    <div class="tag">Conclusión</div>
+    <p>Si comparamos el primer h con el segundo h obtenido del promedio de ambas pendientes, nos damos cuenta de que es este segundo el cual tiene un menor error.</p>
+    <div class="verdict ok" id="verdict">comprobando…</div>
+  </div>
+
+  <!-- HIDDEN k VALUES (below conclusion) -->
+  <details class="panel metrics">
+    <summary><span class="car">▸</span> Ver valores de k y resultados</summary>
+    <div class="grid">
+      <div class="cell k1"><div class="k">k₁ · pendiente inicial</div><div class="v" id="m_k1">—</div><div class="sub2">f′(x₀)</div></div>
+      <div class="cell k2"><div class="k">k₂ · pendiente en x₀+h</div><div class="v" id="m_k2">—</div><div class="sub2">f′(x₀+h)</div></div>
+      <div class="cell avg"><div class="k">promedio (k₁+k₂)/2</div><div class="v" id="m_avg">—</div><div class="sub2">pendiente intermedia</div></div>
+      <div class="cell h1"><div class="k">Primer h · Euler</div><div class="v" id="m_eu">—</div><div class="sub2">error: <span class="err" id="m_eu_e">—</span></div></div>
+      <div class="cell h2"><div class="k">Segundo h · promedio</div><div class="v" id="m_rk">—</div><div class="sub2">error: <span class="err" id="m_rk_e">—</span></div></div>
+      <div class="cell"><div class="k">Valor real f(x₀+h)</div><div class="v" id="m_real">—</div><div class="sub2">solución exacta</div></div>
+    </div>
+  </details>
+
+  <footer>El promedio de orden 2 (Euler mejorado / Heun) es la semilla de RK4: este toma cuatro pendientes y las promedia con pesos (k₁+2k₂+2k₃+k₄)/6.</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var FUNCS = [
+    {id:"sin", label:"sin x",  f:Math.sin,            df:Math.cos,                 xr:[-2.5,2.5], safe:[-7,7],  x0:0.4, h:1.6},
+    {id:"cos", label:"cos x",  f:Math.cos,            df:function(x){return -Math.sin(x);}, xr:[-2.5,2.5], safe:[-7,7], x0:0.5, h:1.6},
+    {id:"exp", label:"eˣ",     f:Math.exp,            df:Math.exp,                 xr:[-2,2],     safe:[-3,4],  x0:0.0, h:1.0},
+    {id:"ln",  label:"ln x",   f:Math.log,            df:function(x){return 1/x;},  xr:[0.2,3.5],  safe:[0.05,20], x0:1.0, h:2.0},
+    {id:"sqrt",label:"√x",     f:Math.sqrt,           df:function(x){return 0.5/Math.sqrt(x);}, xr:[0.1,4], safe:[0.01,20], x0:0.5, h:2.5},
+    {id:"sq",  label:"x²",     f:function(x){return x*x;}, df:function(x){return 2*x;}, xr:[-2.5,2], safe:[-6,6], x0:-1.5, h:2.0},
+    {id:"inv", label:"1/x",    f:function(x){return 1/x;}, df:function(x){return -1/(x*x);}, xr:[0.3,3], safe:[0.05,20], x0:0.6, h:1.0}
+  ];
+
+  var W=760,H=440, ML=48,MR=22,MT=20,MB=38;
+  var PW=W-ML-MR, PH=H-MT-MB;
+  var st={fi:0, x0:0.4, h:1.6, step:1};
+
+  var $=function(id){return document.getElementById(id);};
+  var plot=$("plot"), chips=$("chips");
+
+  FUNCS.forEach(function(F,i){
+    var b=document.createElement("button");
+    b.className="chip"; b.textContent=F.label; b.setAttribute("aria-pressed", i===0?"true":"false");
+    b.addEventListener("click",function(){ selectFn(i); });
+    chips.appendChild(b);
+  });
+
+  function selectFn(i){
+    st.fi=i; var F=FUNCS[i];
+    st.x0=F.x0; st.h=F.h;
+    var x0s=$("x0");
+    x0s.min=F.xr[0]; x0s.max=F.xr[1]; x0s.step=0.05; x0s.value=F.x0;
+    $("h").value=F.h;
+    Array.prototype.forEach.call(chips.children,function(c,j){c.setAttribute("aria-pressed", j===i?"true":"false");});
+    render();
+  }
+
+  $("x0").addEventListener("input",function(e){ st.x0=parseFloat(e.target.value); render(); });
+  $("h").addEventListener("input",function(e){ st.h=parseFloat(e.target.value); render(); });
+
+  Array.prototype.forEach.call($("stepnav").querySelectorAll(".stepbtn"),function(btn){
+    btn.addEventListener("click",function(){ stopPlay(); st.step=parseInt(btn.dataset.step,10); render(); });
+  });
+
+  var playT=null;
+  function stopPlay(){ if(playT){clearInterval(playT);playT=null; $("play").textContent="▶ Reproducir";} }
+  $("play").addEventListener("click",function(){
+    if(playT){ stopPlay(); return; }
+    st.step=1; render(); $("play").textContent="⏸ Pausar";
+    playT=setInterval(function(){
+      if(st.step>=4){ stopPlay(); return; }
+      st.step++; render();
+    }, 1100);
+  });
+
+  var CAP={
+    1:"Se calcula la tangente.",
+    2:"Se obtiene el punto en el paso que estamos buscando y se obtiene la pendiente de este punto.",
+    3:"Se saca un promedio entre las dos pendientes para obtener una pendiente que esté en la mitad de ambas.",
+    4:"Se mueve esta nueva pendiente al punto inicial y se vuelve a calcular h."
+  };
+
+  function fmt(v){ if(!isFinite(v)) return "—"; return (v>=0?" ":"")+v.toFixed(4); }
+
+  function render(){
+    var F=FUNCS[st.fi], x0=st.x0, h=st.h, x1=x0+h;
+    var y0=F.f(x0), k1=F.df(x0), eulerY=y0+h*k1, k2=F.df(x1), avg=(k1+k2)/2, heunY=y0+h*avg, trueY=F.f(x1);
+    var k2endY=y0+h*k2;
+
+    var xpad=0.45*h, xmin=x0-xpad, xmax=x1+xpad;
+    var sLo=Math.max(xmin,F.safe[0]), sHi=Math.min(xmax,F.safe[1]);
+    var ys=[y0,eulerY,heunY,trueY,k2endY];
+    var N=200;
+    for(var i=0;i<=N;i++){ var x=sLo+(sHi-sLo)*i/N; var yy=F.f(x); if(isFinite(yy)) ys.push(yy); }
+    var ymin=Math.min.apply(null,ys), ymax=Math.max.apply(null,ys);
+    var r=ymax-ymin; if(r<1e-6) r=1; ymin-=0.14*r; ymax+=0.14*r;
+
+    function X(x){ return ML+(x-xmin)/(xmax-xmin)*PW; }
+    function Y(y){ return MT+(ymax-y)/(ymax-ymin)*PH; }
+
+    var s='';
+    s+='<defs><clipPath id="cpA"><rect x="'+ML+'" y="'+MT+'" width="'+PW+'" height="'+PH+'"/></clipPath></defs>';
+    if(ymin<0&&ymax>0){ var ay=Y(0); s+='<line x1="'+ML+'" y1="'+ay+'" x2="'+(ML+PW)+'" y2="'+ay+'" stroke="#aab3c2" stroke-width="1"/>'; }
+    if(xmin<0&&xmax>0){ var ax=X(0); s+='<line x1="'+ax+'" y1="'+MT+'" x2="'+ax+'" y2="'+(MT+PH)+'" stroke="#aab3c2" stroke-width="1"/>'; }
+    s+='<line x1="'+X(x0)+'" y1="'+MT+'" x2="'+X(x0)+'" y2="'+(MT+PH)+'" stroke="#d3dae5" stroke-width="1" stroke-dasharray="3 4"/>';
+    s+='<line x1="'+X(x1)+'" y1="'+MT+'" x2="'+X(x1)+'" y2="'+(MT+PH)+'" stroke="#d3dae5" stroke-width="1" stroke-dasharray="3 4"/>';
+    s+='<text x="'+X(x0)+'" y="'+(MT+PH+22)+'" text-anchor="middle" font-size="12" fill="#6a7484">x₀</text>';
+    s+='<text x="'+X(x1)+'" y="'+(MT+PH+22)+'" text-anchor="middle" font-size="12" fill="#6a7484">x₀+h</text>';
+
+    var d='', started=false;
+    for(var j=0;j<=N;j++){ var xc=sLo+(sHi-sLo)*j/N; var yc=F.f(xc); if(!isFinite(yc)){started=false;continue;}
+      d+=(started?'L':'M')+X(xc).toFixed(1)+' '+Y(yc).toFixed(1); started=true; }
+    var curveOp=(st.step===4)?1:0.32;
+    s+='<path d="'+d+'" fill="none" stroke="#2b3a55" stroke-width="2.4" opacity="'+curveOp+'" clip-path="url(#cpA)"/>';
+
+    function ray(x_a,y_a,x_b,y_b,color,sw,dash,op){
+      var da=dash?' stroke-dasharray="'+dash+'"':''; var o=op?' opacity="'+op+'"':'';
+      return '<line x1="'+X(x_a).toFixed(1)+'" y1="'+Y(y_a).toFixed(1)+'" x2="'+X(x_b).toFixed(1)+'" y2="'+Y(y_b).toFixed(1)+'" stroke="'+color+'" stroke-width="'+sw+'"'+da+o+' clip-path="url(#cpA)"/>';
+    }
+    function dot(x,y,color,rad,strk){ var ss=strk?' stroke="'+strk+'" stroke-width="1.5"':''; return '<circle cx="'+X(x).toFixed(1)+'" cy="'+Y(y).toFixed(1)+'" r="'+(rad||4)+'" fill="'+color+'"'+ss+'/>'; }
+    function lab(x,y,t,color,anchor,dy){ return '<text x="'+X(x).toFixed(1)+'" y="'+(Y(y)+(dy||0)).toFixed(1)+'" font-size="13" font-weight="500" fill="'+color+'"'+(anchor?' text-anchor="'+anchor+'"':'')+'>'+t+'</text>'; }
+    function tangentFull(px,py,m,color,sw){ var ya=py+m*(xmin-px), yb=py+m*(xmax-px); return ray(xmin,ya,xmax,yb,color,sw); }
+
+    if(st.step===1){
+      s+=tangentFull(x0,y0,k1,"#2563c9",2.4);
+      s+=dot(x0,y0,"#2b3a55",4.5);
+      s+=lab(x0,y0,"(x₀, y₀)","#2b3a55","start",18);
+      var lx=x0+0.55*h; s+=lab(lx,y0+k1*(lx-x0),"k₁","#2563c9","start",-8);
+    } else if(st.step===2){
+      s+=ray(x0,y0,x1,eulerY,"#2563c9",2.2,"6 4");
+      s+=dot(x0,y0,"#2b3a55",4.5);
+      var hw=0.5*h; s+=ray(x1-hw,eulerY-k2*hw, x1+0.35*h, eulerY+k2*0.35*h,"#cf4434",2.6);
+      s+=dot(x1,eulerY,"#cf4434",5);
+      s+=lab(x1,eulerY,"punto del paso","#cf4434","end",-12);
+      s+=lab(x1,eulerY,"k₂","#cf4434","start",18);
+      var lx2=x0+0.5*h; s+=lab(lx2,y0+k1*(lx2-x0),"avanzo con k₁","#2563c9","middle",-8);
+    } else if(st.step===3){
+      s+=ray(x0,y0,x1,k2endY,"#cf4434",2.2);
+      s+=ray(x0,y0,x1,eulerY,"#2563c9",2.2);
+      s+=ray(x0,y0,x1,heunY,"#0d9b63",3.4);
+      s+=dot(x0,y0,"#2b3a55",4.5);
+      s+=lab(x1,eulerY,"k₁","#2563c9","start",-4);
+      s+=lab(x1,k2endY,"k₂","#cf4434","start",4);
+      s+=lab(x1,heunY,"promedio","#0d9b63","start",4);
+      var mx=x0+0.42*h; s+=lab(mx,y0+avg*(mx-x0),"queda en medio","#0d9b63","middle",-9);
+    } else {
+      s+=ray(x0,y0,x1,eulerY,"#cf4434",1.6,"5 4",0.5);
+      s+=ray(x0,y0,x1,heunY,"#0d9b63",3.4);
+      s+=dot(x0,y0,"#2b3a55",4.5);
+      s+=dot(x1,eulerY,"#cf4434",4,"#fff");
+      s+=dot(x1,heunY,"#0d9b63",5);
+      s+=dot(x1,trueY,"#2b3a55",4.5,"#fff");
+      s+=lab(x1,eulerY,"1.ᵉʳ h (Euler)","#cf4434","start",4);
+      s+=lab(x1,heunY,"2.° h (promedio)","#0d9b63","start",-8);
+      s+=lab(x1,trueY,"real","#2b3a55","end",-8);
+    }
+
+    plot.innerHTML=s;
+
+    $("capnum").textContent=st.step;
+    $("captag").textContent="Paso "+st.step;
+    $("captext").textContent=CAP[st.step];
+    Array.prototype.forEach.call($("stepnav").querySelectorAll(".stepbtn"),function(b){
+      b.setAttribute("aria-current", parseInt(b.dataset.step,10)===st.step?"true":"false");
+    });
+    $("x0v").textContent=st.x0.toFixed(2);
+    $("hv").textContent=st.h.toFixed(2);
+
+    $("m_k1").textContent=fmt(k1);
+    $("m_k2").textContent=fmt(k2);
+    $("m_avg").textContent=fmt(avg);
+    $("m_eu").textContent=fmt(eulerY);
+    $("m_rk").textContent=fmt(heunY);
+    $("m_real").textContent=fmt(trueY);
+    var eE=Math.abs(eulerY-trueY), eR=Math.abs(heunY-trueY);
+    $("m_eu_e").textContent=eE.toFixed(4);
+    $("m_rk_e").textContent=eR.toFixed(4);
+
+    var v=$("verdict");
+    if(eR<=eE){ v.className="verdict ok"; v.textContent="✓ Se comprueba: el segundo h (error "+eR.toFixed(4)+") quedó más cerca que el primero (error "+eE.toFixed(4)+")."; }
+    else { v.className="verdict no"; v.textContent="✗ Aquí el primer h quedó más cerca — prueba un h más pequeño y vuelve a comparar."; }
+  }
+
+  selectFn(0);
+})();
+</script>
+</body>
+</html>
